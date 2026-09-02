@@ -3,8 +3,7 @@
 **NORA-HAL** — *Native On-chip Resource Assistant*
 
 A compact, reusable SPI/I2S/TDM **transport** HAL for dsPIC33AK — part of **NORA-HAL**,
-a HAL family whose public API is namespaced `nora_*` / `NORA_*`. It is carved from the
-upstream audio project. It moves audio frames over a framed SPI peripheral with DMA
+a HAL family whose public API is namespaced `nora_*` / `NORA_*`. It moves audio frames over a framed SPI peripheral with DMA
 ping-pong and a per-instance block callback. It is intentionally **small**: it does not
 try to be a turnkey "drop-in and forget" audio stack. Board-specific, failsafe, and
 CMSIS-SAI buffer-semantics concerns stay in layers above it, so a project can extend
@@ -12,24 +11,8 @@ only what it needs.
 
 > Want to run it on hardware first?
 > Start with [dspic33ak-hal-starter](https://github.com/sulaolab/dspic33ak-hal-starter),
-> which vendors validated snapshots of the NORA-HAL repositories and provides a
-> ready-to-build MPLAB X project for the dsPIC33AK Curiosity board.
-
-> **This repository is a published snapshot, not the development tree.** Every **source
-> file** under `src/` — all ten `.c`/`.h` plus `nora_spi_i2s_tdm_conf.h_example` — is
-> byte-identical to its counterpart in `dspic33ak-hal-starter`, which is in turn byte-identical
-> to the audio-board project that runs these sources on hardware (re-measured 2026-08-09).
-> `src/README.md` is publication documentation and is a deliberate **non-source exception**: it
-> matches the starter's copy but not the audio project's, which carries an upstream-only
-> section. Fixes flow *into* here from that validated tree — see
-> [docs/nora_migration.md](docs/nora_migration.md).
->
-> **One exception, 2026-08-09 — since converged.** Documentation and comment
-> corrections under `src/` were made here first, ahead of the audio-board upstream.
-> **No executable code changed.** They have since been merged into that upstream
-> tree, so nothing here is ahead of it any more and the direction above holds
-> without exception. The files, the corrections, and the upstream commit are listed
-> in [docs/nora_migration.md](docs/nora_migration.md).
+> which provides a ready-to-build hardware integration for the dsPIC33AK
+> Curiosity board.
 
 <img src="docs/images/tdm8-scope-mikrobus-a.png" alt="Oscilloscope capture of MikroBUS-A SPI pins during a TDM8 master smoke demo: BCLK (~12.5 MHz, yellow), a ~50%-duty frame sync FS (~49 kHz, blue, CLC10-generated), and DataOut carrying the TDM8 slot data (red); BCLK/FS = 256" width="900">
 
@@ -45,12 +28,8 @@ a complete worked example.
 
 ## 0. Naming
 
-The public API is `nora_*` / `NORA_*`. It replaces the `dspic33ak_*` / `DSPIC33AK_*`
-namespace this repository used before 2026-08, and **there are no compatibility aliases** —
-a consumer moving to this version renames its call sites. The **public** namespace migration
-is textual: `dspic33ak_` → `nora_`, `DSPIC33AK_` → `NORA_`, and that includes the conf-header
-macros (`DSPIC33AK_TDM_*` → `NORA_TDM_*`). It is not a tree-wide substitution —
-backend-private names deliberately retain the silicon tag, as below.
+The public API is `nora_*` / `NORA_*`. Backend-private names deliberately retain the
+silicon tag, as below.
 
 The chip name survives in exactly two places, both deliberate:
 
@@ -134,12 +113,6 @@ abbreviated to `_dspic33c`.
   the `NORA_TDM_*` macros from its own app config (the upstream project does this in
   `src/nora_spi_i2s_tdm_conf.h`); that is the integrator's choice and does not make
   the HAL core app-dependent (dependency is app → conf.h → HAL, never HAL → app).
-
-> **Breaking, for an existing `conf.h`:** `NORA_TDM_SUMPROF` (0 or 1) is now **mandatory** —
-> `nora_spi_i2s_tdm.h` `#error`s if it is undefined. It is not defaulted on purpose: the macro
-> gates code *out*, so an absent macro would evaluate to 0 in the `#if` and silently drop the
-> TDMsum profiler from a project whose `conf.h` predates it. Copy the block from
-> `nora_spi_i2s_tdm_conf.h_example`; `1` is the previous behaviour.
 
 ## 4. Required sibling HALs
 
@@ -233,29 +206,6 @@ is benign; all DMA and SPI diagnostics remain observable.
 - **No automatic recovery policy.** The HAL only counts and reports these flags — it does not
   reset the peripheral, retry, or otherwise react to them; see "What this HAL does NOT do".
 
-### Engine-wide combined-occupancy profiler ("TDMsum")
-
-The per-leg `get_load()` monitor times each RX-block ISR on its own, so leg A's peak and
-leg B's peak can fall in different windows — adding the two peaks overstates the real load.
-The TDMsum profiler instead reports, over one fixed common window, the peak of the **time
-union** during which *any* TDM RX-block ISR was executing (overlap counted once):
-
-- `nora_spi_i2s_tdm_tdmsum_configure(window_period_ticks)` — set the window length in raw
-  high-res-timer counts (the block deadline converted to counts) and re-base the grid; call
-  again whenever the deadline changes.
-- `nora_spi_i2s_tdm_tdmsum_reset()` — re-base and clear peaks, keeping the window length
-  (use on stop/resume).
-- `nora_spi_i2s_tdm_tdmsum_get(&out, clear_peak)` — snapshot `max_busy_ticks` /
-  `saturated_count`.
-
-All three mask every configured leg's RX-DMA IE around the access, so the caller does not.
-The measurement is TDM **active wall time**: a higher-priority non-TDM interrupt that preempts
-a TDM ISR is counted inside it. The three entry points and the profiler's ISR hooks exist only
-when `NORA_TDM_SUMPROF` is 1 — with 0 a reference fails at compile time rather than silently
-returning a never-updated zero snapshot. The hot-path hooks live in the backend-private
-`nora_spi_i2s_tdm_dspic33ak_diag_fast.h` as `static inline`, so they add no call overhead in
-the ISR.
-
 ## 7. Interrupt ownership
 
 - `NORA_TDM_DEFINE_DMA_VECTORS=1` (default): the HAL defines the RX DMA interrupt
@@ -332,21 +282,6 @@ public header; contract agreement and header identity are separate questions, an
 first is promised here.
 
 ---
-
-### Migration from the pre-refactor HAL
-
-This is a **breaking** API change from the earlier X-macro / `BLOCK_REF` HAL. A consumer built
-against the old API will not compile until updated; the map:
-
-| Before | Now |
-|---|---|
-| `nora_spi_i2s_tdm_role_t`, `..._ROLE_MASTER` / `..._ROLE_SLAVE` | `..._clock_role_t`, `..._CLOCK_MASTER` / `..._CLOCK_SLAVE` |
-| `config_t.role` | `config_t.clock_role` |
-| `config_t.ignore_overflow` / `ignore_underrun` | removed — the HAL hard-forces `IGNROV=1` / `IGNTUR=1` |
-| `open(role)` | `open(void)` — role derived from the committed primary leg |
-| `NORA_TDM_INSTANCE_LIST(X)` X-macro + `BLOCK_REF` / `FOLLOWER` | dense logical leg table with literal physical `spiN()` accessors |
-| per-leg `inst_configure()` ×N for a multi-leg stream | `configure_system(setups, count)` (transactional, all-or-nothing) |
-| public `inst_arm()` / `inst_go()` | internal only — use `inst_start()` / `start_domain()` / `start_all_domains()` |
 
 ### Configuration model (summary)
 
