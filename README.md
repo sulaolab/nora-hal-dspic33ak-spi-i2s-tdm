@@ -110,8 +110,7 @@ abbreviated to `_dspic33c`.
   count (`NORA_TDM_USE_SPI2`), optional SPI3/4 rows or explicit SPI34 bank selection,
   per-instance DMA channels, and per-leg `SYNC_DOMAIN` defaults. `*.h_example` is never compiled.
 - The template is self-contained (no app-config dependency). A project MAY instead derive
-  the `NORA_TDM_*` macros from its own app config (the upstream project does this in
-  `src/nora_spi_i2s_tdm_conf.h`); that is the integrator's choice and does not make
+  the `NORA_TDM_*` macros from its own app config; that is the integrator's choice and does not make
   the HAL core app-dependent (dependency is app → conf.h → HAL, never HAL → app).
 
 ## 4. Required sibling HALs
@@ -225,7 +224,8 @@ channels span `IEC1` and `IEC2`), so the HW layer no longer carries CPU-IRQ mask
 
 State honestly:
 
-- The default upstream configuration is stable (boot, blocks advancing, `miss=0`, audio
+- The [dspic33ak-audio-dsp-sonora](https://github.com/sulaolab/dspic33ak-audio-dsp-sonora)
+  reference configuration is stable (boot, blocks advancing, `miss=0`, audio
   unchanged).
 - An exhaustive format/role matrix test is **not** complete.
 - Validated / currently intended envelope:
@@ -235,14 +235,15 @@ State honestly:
   - **Slave** (external BCLK/FS) is the main tested path.
   - A **master** (self-clocked) path exists; the TDM8 master with `FS_50PCT` (CLC10-generated
     50%-duty FS) was bench-verified on a dsPIC33AK Curiosity board (BCLK/FS = 256, `miss=0`,
-    plus the single-codec starter demo and the upstream dual-codec topology). Other
+    plus single- and dual-codec integration configurations). Other
     master rate/format combinations should still be confirmed on the target board.
-- This snapshot is the **system-topology** model (transactional `configure_system()`,
-  `open()` with no role, per-domain framing validation). That code is HW-verified in the
-  upstream audio source — co-clocked dual-codec A/B, 80-stage/94% CPU load, deterministic
-  phase-locked startup (`miss=0`), and the CMSIS-SAI single-instance loopback. The
-  standalone/starter snapshot has also been bench-verified on a dsPIC33AK Curiosity board via
-  the starter: TDM8 master smoke, `FS_PULSE` and `FS_50PCT`, stop→restart, and the
+- The **system-topology** model uses transactional `configure_system()`,
+  `open()` with no role, and per-domain framing validation. It is HW-verified in
+  [dspic33ak-audio-dsp-sonora](https://github.com/sulaolab/dspic33ak-audio-dsp-sonora)
+  in a co-clocked dual-codec A/B configuration at 80-stage/94% CPU load, with deterministic
+  phase-locked startup (`miss=0`), and the CMSIS-SAI single-instance loopback. It
+  has also been bench-verified on a dsPIC33AK Curiosity board: TDM8 master smoke,
+  `FS_PULSE` and `FS_50PCT`, stop→restart, and the
   negative-config self-test matrix.
 
 ## 9. CMSIS-SAI relationship
@@ -277,9 +278,9 @@ backend lacks is exposed explicitly — as something the caller can query, or as
 unsupported result — rather than hidden by narrowing the shared API or emulated behind the
 caller's back.
 
-Sharing the contract does **not** require every backend to compile against a byte-identical
-public header; contract agreement and header identity are separate questions, and only the
-first is promised here.
+Sharing the contract does **not** require every backend to use the same public
+header text; contract agreement and header identity are separate questions, and
+only the first is promised here.
 
 ---
 
